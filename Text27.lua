@@ -1,90 +1,157 @@
--- ==========================
--- MM2 AUTO SHOOT MURDERER
--- Compatible Delta / Mobile
--- Funciona aunque mueras
--- ==========================
-
-if not game:IsLoaded() then game.Loaded:Wait() end
+-- =========================
+-- TOGGLE SOLO BOTÓN
+-- =========================
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
-
 local LocalPlayer = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
 
-local autoShoot = false
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
--- ==========================
--- GUI
--- ==========================
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-ScreenGui.ResetOnSpawn = false -- mantiene la GUI aunque mueras
+if playerGui:FindFirstChild("AutoShootGUI") then
+	playerGui.AutoShootGUI:Destroy()
+	print("Shoot Button: OFF")
+	return
+end
 
-local Frame = Instance.new("Frame", ScreenGui)
-Frame.Size = UDim2.new(0,220,0,80)
-Frame.Position = UDim2.new(0.5,-110,0.15,0)
-Frame.BackgroundColor3 = Color3.fromRGB(30,30,30)
-Frame.Active = true
-Frame.Draggable = true
+print("Shoot Button: ON")
 
-local Button = Instance.new("TextButton", Frame)
-Button.Size = UDim2.new(1,-20,0,40)
-Button.Position = UDim2.new(0,10,0,20)
-Button.Text = "Auto Shoot OFF"
-Button.BackgroundColor3 = Color3.fromRGB(60,60,60)
-Button.TextColor3 = Color3.new(1,1,1)
+-- =========================
+-- SERVICIOS
+-- =========================
 
--- ==========================
--- FUNCIONES
--- ==========================
-local function getMurderer()
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+
+local SHOOT_INTERVAL = 0.1
+local MAX_DISTANCE = 1000
+
+-- =========================
+-- Función para verificar visibilidad
+-- =========================
+local function isVisible(origin, target)
+	local direction = (target.Position - origin.Position).Unit * MAX_DISTANCE
+	local rayParams = RaycastParams.new()
+	rayParams.FilterDescendantsInstances = {LocalPlayer.Character}
+	rayParams.FilterType = Enum.RaycastFilterType.Blacklist
+	local result = Workspace:Raycast(origin.Position, direction, rayParams)
+	return not result or result.Instance:IsDescendantOf(target.Parent)
+end
+
+-- =========================
+-- Función de AutoShoot (una sola vez)
+-- =========================
+local function autoShootOnce()
+	local character = LocalPlayer.Character
+	if not character or not character:FindFirstChild("HumanoidRootPart") then return end
+	local hrp = character.HumanoidRootPart
+	local gun = character:FindFirstChild("Gun")
+	
 	for _, plr in pairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer
-		and plr.Character
-		and plr.Character:FindFirstChild("Knife") then
-			return plr
+		if plr ~= LocalPlayer and plr.Character then
+			local targetHRP = plr.Character:FindFirstChild("HumanoidRootPart")
+			local knife = plr.Character:FindFirstChild("Knife") 
+				or (plr:FindFirstChild("Backpack") and plr.Backpack:FindFirstChild("Knife"))
+			
+			if knife and targetHRP and isVisible(hrp, targetHRP) then
+				
+				-- Equipar Gun si está en Backpack
+				if not gun then
+					local backpack = LocalPlayer:FindFirstChild("Backpack")
+					if backpack then
+						local toolGun = backpack:FindFirstChild("Gun")
+						if toolGun then
+							toolGun.Parent = character
+							gun = toolGun
+						end
+					end
+				end
+				
+				-- Disparar si ya tenemos Gun equipada
+				if gun then
+					local shootRemote = gun:FindFirstChild("Shoot")
+					if shootRemote then
+						local args = {
+							CFrame.new(hrp.Position, targetHRP.Position),
+							CFrame.new(targetHRP.Position)
+						}
+						shootRemote:FireServer(unpack(args))
+					end
+				end
+			end
 		end
 	end
-	return nil
 end
 
-local function hasGun()
-	return LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Gun")
-end
+-- =========================
+-- Crear GUI dragable estable
+-- =========================
+local function createButton()
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "AutoShootGUI"
+	screenGui.ResetOnSpawn = false
+	screenGui.Parent = playerGui
 
-local function shootAt(target)
-	if not target.Character then return end
-	local hrp = target.Character:FindFirstChild("HumanoidRootPart")
-	if not hrp then return end
+	local button = Instance.new("TextButton")
+	button.Size = UDim2.new(0,150,0,50)
+	button.Position = UDim2.new(0.5,-75,0.5,-25)
+	button.Text = "Shoot Murderer"
+	button.BackgroundColor3 = Color3.fromRGB(50,50,50)
+	button.TextColor3 = Color3.fromRGB(255,255,255)
+	button.Parent = screenGui
 
-	-- Apuntar cámara al murderer
-	Camera.CFrame = CFrame.new(Camera.CFrame.Position, hrp.Position)
+	-- =========================
+	-- Dragable estable
+	-- =========================
+	local dragging = false
+	local dragInput
+	local dragStart
+	local startPos
 
-	-- Enviar clic virtual para disparar
-	VirtualInputManager:SendMouseButtonEvent(0,0,0,true,game,0)
-	task.wait(0.05)
-	VirtualInputManager:SendMouseButtonEvent(0,0,0,false,game,0)
-end
-
--- ==========================
--- BOTÓN
--- ==========================
-Button.MouseButton1Click:Connect(function()
-	autoShoot = not autoShoot
-	Button.Text = autoShoot and "Auto Shoot ON" or "Auto Shoot OFF"
-end)
-
--- ==========================
--- LOOP PRINCIPAL
--- ==========================
-RunService.RenderStepped:Connect(function()
-	if not autoShoot then return end
-	if not hasGun() then return end
-
-	local murderer = getMurderer()
-	if murderer then
-		shootAt(murderer)
+	local function update(input)
+		if dragging and input then
+			local delta = input.Position - dragStart
+			button.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
 	end
-end)
+
+	button.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 
+		or input.UserInputType == Enum.UserInputType.Touch then
+			
+			dragging = true
+			dragInput = input
+			dragStart = input.Position
+			startPos = button.Position
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					dragInput = nil
+				end
+			end)
+		end
+	end)
+
+	button.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement 
+		or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	RunService.RenderStepped:Connect(function()
+		update(dragInput)
+	end)
+
+	-- =========================
+	-- Disparar al hacer click
+	-- =========================
+	button.MouseButton1Click:Connect(function()
+		autoShootOnce()
+	end)
+end
+
+-- Crear botón
+createButton()

@@ -104,12 +104,9 @@ local function autoShootOnce()
 	local hrp = character:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
 
-	local gun = equipGun()
-	if not gun then
-		warn("No tienes Gun")
-		return
-	end
+	local targetFound = nil
 
+	-- buscar primero target válido
 	for _, plr in pairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer and plr.Character then
 			local targetHRP = plr.Character:FindFirstChild("HumanoidRootPart")
@@ -117,18 +114,26 @@ local function autoShootOnce()
 				or (plr:FindFirstChild("Backpack") and plr.Backpack:FindFirstChild("Knife"))
 
 			if knife and targetHRP and isVisible(hrp, targetHRP) then
-				local shootRemote = gun:FindFirstChild("Shoot")
-
-				if shootRemote then
-					shootRemote:FireServer(
-						CFrame.new(hrp.Position, targetHRP.Position),
-						CFrame.new(targetHRP.Position)
-					)
-				end
-
+				targetFound = targetHRP
 				break
 			end
 		end
+	end
+
+	-- si no hay target, no equipa
+	if not targetFound then
+		return
+	end
+
+	local gun = equipGun()
+	if not gun then return end
+
+	local shootRemote = gun:FindFirstChild("Shoot")
+	if shootRemote then
+		shootRemote:FireServer(
+			CFrame.new(hrp.Position, targetFound.Position),
+			CFrame.new(targetFound.Position)
+		)
 	end
 
 	task.wait(0.2)
